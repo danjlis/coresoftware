@@ -38,6 +38,8 @@
 #include <phool/phool.h>
 #include <phool/recoConsts.h>
 
+#include <qautils/QAHistManagerDef.h>
+
 #include <TH1.h>
 #include <TH2.h>
 #include <TLorentzVector.h>
@@ -67,15 +69,14 @@ namespace
   const std::array<double, CDBCaloQA::kNLayer> ehi{0.3, 0.2, 0.5};
 }  // namespace
 
-CDBCaloQA::CDBCaloQA(const std::string &name, const std::string &outfile)
+CDBCaloQA::CDBCaloQA(const std::string &name)
   : SubsysReco(name)
-  , m_outfile(outfile)
 {
 }
 
+// the histograms belong to the QA histogram manager (QAHistManagerDef), which is not ours to delete
 CDBCaloQA::~CDBCaloQA()
 {
-  delete m_hm;
   delete m_trigana;
   delete m_zdccalib;
 }
@@ -144,21 +145,28 @@ int CDBCaloQA::InitRun(PHCompositeNode *topNode)
 TH1 *CDBCaloQA::book1(const std::string &name, const std::string &title, int nb, double lo, double hi)
 {
   TH1 *h = new TH1D(("h_" + Name() + "_" + name).c_str(), title.c_str(), nb, lo, hi);
-  m_hm->registerHisto(h);
+  reg(h);
   return h;
 }
 
 TH2 *CDBCaloQA::book2(const std::string &name, const std::string &title, int nx, double xlo, double xhi, int ny, double ylo, double yhi)
 {
   TH2 *h = new TH2D(("h2_" + Name() + "_" + name).c_str(), title.c_str(), nx, xlo, xhi, ny, ylo, yhi);
-  m_hm->registerHisto(h);
+  reg(h);
   return h;
 }
 
+// detached from the current ROOT directory (an input file may be closed before the QA file is saved)
+void CDBCaloQA::reg(TH1 *h)
+{
+  h->SetDirectory(nullptr);
+  m_hm->registerHisto(h);
+}
+
+// all histograms go to the common QA histogram manager; the macro writes them with QAHistManagerDef::saveQARootFile
 void CDBCaloQA::createHistos()
 {
-  m_hm = new Fun4AllHistoManager(Name() + "_HISTOS");
-  m_hm->setOutfileName(m_outfile);
+  m_hm = QAHistManagerDef::getHistoManager();
 
   float qmax = 25.;
   float qbinw = 0.01;
@@ -235,7 +243,7 @@ void CDBCaloQA::createHistos()
     h2_zdc_e_ohcal[a] = book2("zdc_e_ohcal_" + arm, ("ZDC " + arm + " energy vs OHCal energy sum, " + zsel + ";#SigmaE_{OHCal} (GeV);E (" + zu + ")").c_str(), 200, 0, ohmax, 250, 0, zdcmax);
     h2_zdc_e_t0[a] = book2("zdc_e_t0_" + arm, ("ZDC " + arm + " energy vs MBD t0, " + zsel + ";t0 (ns);E (" + zu + ")").c_str(), 40, -10, 10, 250, 0, zdcmax);
     p2_zdc_t0_ohcal[a] = new TProfile2D(("p2_" + Name() + "_zdc_t0_ohcal_" + arm).c_str(), ("ZDC " + arm + " mean energy, " + zsel + ";t0 (ns);#SigmaE_{OHCal} (GeV)").c_str(), 40, -10, 10, 40, 0, ohmax);
-    m_hm->registerHisto(p2_zdc_t0_ohcal[a]);
+    reg(p2_zdc_t0_ohcal[a]);
   }
   h2_zdc_e_ns_mb = book2("zdc_e_ns_mb", ("ZDC north vs south energy, MB;E_{south} (" + zu + ");E_{north} (" + zu + ")").c_str(), 200, 0, zdcmax, 200, 0, zdcmax);
   h2_zdc_e_ns = book2("zdc_e_ns", ("ZDC north vs south energy, ZDC trigger;E_{south} (" + zu + ");E_{north} (" + zu + ")").c_str(), 200, 0, zdcmax, 200, 0, zdcmax);
@@ -263,7 +271,7 @@ void CDBCaloQA::createHistos()
     const int nfrac = std::lround(fracmax / fbinw) + 1;
     h_tow_occ[l] = book1(tag + "_occ", (ln + " fraction of good towers above threshold, MB;fraction;events").c_str(), nfrac, -0.5 * fbinw, (nfrac - 0.5) * fbinw);
     p_tow_occ_mean[l] = new TProfile(("p_" + Name() + "_" + tag + "_occ_mean").c_str(), (ln + " mean fraction of good towers above threshold, MB").c_str(), 1, 0, 1);
-    m_hm->registerHisto(p_tow_occ_mean[l]);
+    reg(p_tow_occ_mean[l]);
     if (l != kCEMC)
     {
       p_tsc_e[l] = new TProfile(("p_" + Name() + "_" + tag + "_tsc_e").c_str(),
@@ -272,8 +280,8 @@ void CDBCaloQA::createHistos()
       p_tsc_occ[l] = new TProfile(("p_" + Name() + "_" + tag + "_tsc_occ").c_str(),
                                   Form("%s good tower fraction of events with E > %.1f GeV, MB;tower (i#eta*64+i#phi);fraction", ln.c_str(), m_tsclo[l]),
                                   1536, -0.5, 1535.5);
-      m_hm->registerHisto(p_tsc_e[l]);
-      m_hm->registerHisto(p_tsc_occ[l]);
+      reg(p_tsc_e[l]);
+      reg(p_tsc_occ[l]);
     }
     h_tow_nonzs_frac[l] = book1(tag + "_nonzs_frac", (ln + " fraction of non-ZS towers, MB;fraction;events").c_str(), nfrac, -0.5 * fbinw, (nfrac - 0.5) * fbinw);
     h_tow_time[l] = book1(tag + "_time", (ln + " tower time above threshold, MB;t (samples);towers").c_str(), 200, -10, 10);
@@ -851,6 +859,6 @@ int CDBCaloQA::End(PHCompositeNode * /*topNode*/)
   {
     m_hm->registerHisto(new TNamed(("cdb_" + domain).c_str(), url.c_str()));
   }
-  m_hm->dumpHistos(m_outfile);
+  // nothing is written here: the macro saves the QA histogram manager (QAHistManagerDef::saveQARootFile) after Fun4AllServer::End
   return Fun4AllReturnCodes::EVENT_OK;
 }

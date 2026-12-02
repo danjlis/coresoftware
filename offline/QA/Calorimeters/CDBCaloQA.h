@@ -18,11 +18,12 @@ class TProfile2D;
 class TriggerAnalyzer;
 
 // calorimeter, MBD, ZDC and sEPD histograms of one run for the CDB QA pages;
-// in select mode it only drops the events not needed, before the reconstruction
+// in select mode it only drops the events not needed, before the reconstruction;
+// the histograms are registered with the QA histogram manager, saved by the macro with QAHistManagerDef::saveQARootFile
 class CDBCaloQA : public SubsysReco
 {
  public:
-  CDBCaloQA(const std::string &name = "CDBCaloQA", const std::string &outfile = "CDBCaloQA.root");
+  explicit CDBCaloQA(const std::string &name = "CDBCaloQA");
   ~CDBCaloQA() override;
 
   int InitRun(PHCompositeNode *topNode) override;
@@ -74,8 +75,8 @@ class CDBCaloQA : public SubsysReco
   void processSepd(PHCompositeNode *topNode, bool isMB);
   TH1 *book1(const std::string &name, const std::string &title, int nb, double lo, double hi);
   TH2 *book2(const std::string &name, const std::string &title, int nx, double xlo, double xhi, int ny, double ylo, double yhi);
+  void reg(TH1 *h);
 
-  std::string m_outfile;
   std::string m_species{"pp"};
   std::string m_species_user;
   bool m_mc{false};
